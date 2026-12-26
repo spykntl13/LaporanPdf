@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laporan Foto Lapangan</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef1f2;--card:#fff;--ink:#14232b;--line:#b9c5ca;--acc:#ffc400}
+@media(prefers-color-scheme:dark){:root{--bg:#10181d;--card:#1a262d;--ink:#e8eef0;--line:#3d4f58}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:16px 16px 90px}
+h1{margin:0 0 12px;padding-bottom:6px;border-bottom:6px solid var(--acc);font-size:1.6rem}
+input,textarea,button,.tambah{font:inherit;border:1px solid var(--line);border-radius:6px;padding:10px;background:var(--card);color:var(--ink)}
+input,textarea{width:100%;margin-bottom:8px}
+button,.tambah{cursor:pointer}
+.tambah{display:block;text-align:center;border:2px dashed var(--line);margin:8px 0 16px}
+.item{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px;margin-bottom:8px}
+.item input,.item textarea{padding:4px 8px;margin:0 0 4px;font-size:16px;line-height:1.3}
+.item textarea{display:block;margin:0}
+canvas{display:block;max-width:100%;max-height:22vh;margin:0 auto 4px}
+.alat{display:flex;gap:4px;margin-bottom:4px;overflow-x:auto}
+.alat button{flex:none;padding:3px 8px;font-size:.85rem}
+.alat button.aktif,#pdf{background:var(--acc);color:#14232b;font-weight:700}
+#pdf{position:fixed;left:16px;right:16px;bottom:16px;max-width:608px;margin:auto}
+</style>
+</head>
+<body>
+<main>
+  <h1>Laporan Foto Lapangan</h1>
+  <input id="judul" placeholder="Judul laporan">
+  <input id="pelapor" placeholder="Nama pelapor">
+  <input id="tgl" type="date" aria-label="Tanggal laporan">
+  <div id="daftar"></div>
+  <label class="tambah">+ Tambah foto<input id="file" type="file" accept="image/*" multiple hidden></label>
+  <button id="pdf">Export ke PDF</button>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const items = [];
+$('tgl').value = new Date().toLocaleDateString('en-CA');
+
+$('file').onchange = e => {
+  [...e.target.files].forEach(tambah);
+  e.target.value = '';
+};
+
+function tambah(file) {
+  const el = document.createElement('div');
+  el.className = 'item';
+  el.innerHTML = `<canvas></canvas>
+    <div class="alat">
+      <button data-t="" class="aktif">Geser</button>
+      <button data-t="bulat">Lingkaran</button>
+      <button data-t="kotak">Kotak</button>
+      <button data-t="panah">Panah</button>
+      <button data-t="nomor">Nomor</button>
+      <button data-a="undo">Urungkan</button>
+      <button data-a="hapus">Hapus foto</button>
+    </div>
+    <input placeholder="Tempat / lokasi">
+    <textarea rows="2" placeholder="Keterangan dan deskripsi"></textarea>`;
+  const it = { el, c: el.querySelector('canvas'), img: new Image(), marks: [], tool: '' };
+  items.push(it);
+  $('daftar').appendChild(el);
+
+  it.img.onload = () => {
+    const s = Math.min(1, 1600 / Math.max(it.img.width, it.img.height));
+    it.c.width = it.img.width * s;
+    it.c.height = it.img.height * s;
+    gambar(it);
+  };
+  it.img.onerror = () => {
+    alert('Foto "' + file.name + '" tidak bisa dibuka. Gunakan JPG atau PNG.');
+    buang(it);
+  };
+  it.img.src = URL.createObjectURL(file);
+
+  el.querySelector('.alat').onclick = e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.a === 'undo') { it.marks.pop(); gambar(it); }
+    else if (b.dataset.a === 'hapus') { if (confirm('Hapus foto ini?')) buang(it); }
+    else {
+      it.tool = b.dataset.t;
+      el.querySelectorAll('[data-t]').forEach(x => x.classList.toggle('aktif', x === b));
+      it.c.style.touchAction = it.tool ? 'none' : 'auto';
+    }
+  };
+
+  let m = null;
+  const titik = e => {
+    const r = it.c.getBoundingClientRect();
+    return [(e.clientX - r.left) * it.c.width / r.width, (e.clientY - r.top) * it.c.height / r.height];
+  };
+  it.c.onpointerdown = e => {
+    if (!it.tool) return;
+    it.c.setPointerCapture(e.pointerId);
+    const [x, y] = titik(e);
+    m = { t: it.tool, x, y, x2: x, y2: y };
+    it.marks.push(m);
+    gambar(it);
+  };
+  it.c.onpointermove = e => {
+    if (!m) return;
+    [m.x2, m.y2] = titik(e);
+    gambar(it);
+  };
+  it.c.onpointerup = it.c.onpointercancel = () => m = null;
+}
+
+function buang(it) {
+  items.splice(items.indexOf(it), 1);
+  it.el.remove();
+}
+
+function gambar(it) {
+  const g = it.c.getContext('2d'), w = it.c.width, h = it.c.height;
+  const u = Math.max(w, h) / 100;
+  let no = 0;
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, w, h);
+  g.drawImage(it.img, 0, 0, w, h);
+  g.lineWidth = u * .7;
+  g.lineCap = g.lineJoin = 'round';
+  g.strokeStyle = '#e10600';
+  for (const m of it.marks) {
+    const { t, x, y, x2, y2 } = m;
+    g.beginPath();
+    if (t === 'kotak') g.strokeRect(x, y, x2 - x, y2 - y);
+    if (t === 'bulat') {
+      g.ellipse((x + x2) / 2, (y + y2) / 2, Math.abs(x2 - x) / 2, Math.abs(y2 - y) / 2, 0, 0, 7);
+      g.stroke();
+    }
+    if (t === 'panah') {
+      const a = Math.atan2(y2 - y, x2 - x), p = u * 3;
+      g.moveTo(x, y);
+      g.lineTo(x2, y2);
+      for (const d of [-.5, .5]) {
+        g.moveTo(x2, y2);
+        g.lineTo(x2 - p * Math.cos(a + d), y2 - p * Math.sin(a + d));
+      }
+      g.stroke();
+    }
+    if (t === 'nomor') {
+      g.arc(x2, y2, u * 2.5, 0, 7);
+      g.fillStyle = '#e10600';
+      g.fill();
+      g.fillStyle = '#fff';
+      g.font = `bold ${u * 3}px sans-serif`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(++no, x2, y2);
+    }
+  }
+}
+
+$('pdf').onclick = () => {
+  if (!items.length) return alert('Tambahkan foto dulu.');
+  if (!window.jspdf) return alert('Pembuat PDF belum termuat. Cek internet lalu muat ulang.');
+  if (items.some(it => !it.img.complete)) return alert('Foto masih dimuat, coba lagi.');
+  const doc = new jspdf.jsPDF();
+  const lebar = [12, 92, 32, 44];
+  let y = 15, lh = 4.5;
+  const tulis = (baris, x, atas, w, h) => {
+    const awal = atas + (h - baris.length * lh) / 2 + lh / 2;
+    baris.forEach((t, i) => doc.text(t, x + w / 2, awal + i * lh, { align: 'center', baseline: 'middle' }));
+  };
+  const baris = (isi, h, kepala) => {
+    let x = 15;
+    lebar.forEach((w, k) => {
+      doc.setFillColor(255, 196, 0);
+      doc.rect(x, y, w, h, kepala ? 'FD' : 'S');
+      tulis(isi[k], x, y, w, h);
+      x += w;
+    });
+  };
+  const header = () => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    lh = 4.5;
+    baris([['No'], ['Foto'], ['Tempat'], ['Deskripsi']], 8, true);
+    y += 8;
+    doc.setFont('helvetica', 'normal');
+  };
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  for (const t of doc.splitTextToSize($('judul').value || 'Laporan Foto', 180)) {
+    doc.text(t, 105, y + 4, { align: 'center' });
+    y += 7;
+  }
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(11);
+  let info = 'Tanggal: ' + $('tgl').value.split('-').reverse().join('-');
+  if ($('pelapor').value) info += '   |   Pelapor: ' + $('pelapor').value;
+  for (const t of doc.splitTextToSize(info, 180)) {
+    doc.text(t, 105, y + 4, { align: 'center' });
+    y += 5;
+  }
+  y += 5;
+  header();
+
+  items.forEach((it, i) => {
+    const bagi = (v, w) => doc.splitTextToSize(v || '-', w - 4);
+    let size = 10, tempat, desk;
+    while (true) {
+      doc.setFontSize(size);
+      tempat = bagi(it.el.querySelector('input').value, lebar[2]);
+      desk = bagi(it.el.querySelector('textarea').value, lebar[3]);
+      if (size <= 7 || Math.max(tempat.length, desk.length) * size * .45 + 4 <= 48) break;
+      size -= .5;
+    }
+    let pertama = true;
+    do {
+      const t = tempat.splice(0, 45), d = desk.splice(0, 45);
+      const h = Math.max(pertama ? 48 : 10, Math.max(t.length, d.length) * size * .45 + 4);
+      if (y + h > 285) { doc.addPage(); y = 15; header(); }
+      doc.setFontSize(size);
+      lh = size * .45;
+      baris([pertama ? [String(i + 1)] : [], [], t, d], h);
+      if (pertama) {
+        const s = Math.min((lebar[1] - 4) / it.c.width, (h - 4) / it.c.height);
+        const w = it.c.width * s, th = it.c.height * s;
+        doc.addImage(it.c.toDataURL('image/jpeg', .8), 'JPEG',
+          15 + lebar[0] + (lebar[1] - w) / 2, y + (h - th) / 2, w, th);
+      }
+      y += h;
+      pertama = false;
+    } while (tempat.length || desk.length);
+  });
+  doc.save('laporan-foto.pdf');
+};
+
+window.onbeforeunload = e => { if (items.length) e.preventDefault(); };
+</script>
+</body>
+</html>
