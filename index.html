@@ -33,6 +33,8 @@ canvas{display:block;max-width:100%;max-height:22vh;margin:0 auto 4px}
   <input id="tgl" type="date" aria-label="Tanggal laporan">
   <div id="daftar"></div>
   <label class="tambah">+ Tambah foto<input id="file" type="file" accept="image/*" multiple hidden></label>
+  <p id="status" role="status"></p>
+  <button id="baru">Laporan baru</button>
   <button id="pdf">Export ke PDF</button>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -42,11 +44,12 @@ const items = [];
 $('tgl').value = new Date().toLocaleDateString('en-CA');
 
 $('file').onchange = e => {
-  [...e.target.files].forEach(tambah);
+  [...e.target.files].forEach(f => tambah(f));
   e.target.value = '';
+  simpan();
 };
 
-function tambah(file) {
+function tambah(file, lama = {}) {
   const el = document.createElement('div');
   el.className = 'item';
   el.innerHTML = `<canvas></canvas>
@@ -61,7 +64,9 @@ function tambah(file) {
     </div>
     <input placeholder="Tempat / lokasi">
     <textarea rows="2" placeholder="Keterangan dan deskripsi"></textarea>`;
-  const it = { el, c: el.querySelector('canvas'), img: new Image(), marks: [], tool: '' };
+  const it = { el, c: el.querySelector('canvas'), img: new Image(), file, marks: lama.marks || [], tool: '' };
+  el.querySelector('input').value = lama.tempat || '';
+  el.querySelector('textarea').value = lama.desk || '';
   items.push(it);
   $('daftar').appendChild(el);
 
@@ -80,7 +85,7 @@ function tambah(file) {
   el.querySelector('.alat').onclick = e => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.a === 'undo') { it.marks.pop(); gambar(it); }
+    if (b.dataset.a === 'undo') { it.marks.pop(); gambar(it); simpan(); }
     else if (b.dataset.a === 'hapus') { if (confirm('Hapus foto ini?')) buang(it); }
     else {
       it.tool = b.dataset.t;
@@ -107,12 +112,13 @@ function tambah(file) {
     [m.x2, m.y2] = titik(e);
     gambar(it);
   };
-  it.c.onpointerup = it.c.onpointercancel = () => m = null;
+  it.c.onpointerup = it.c.onpointercancel = () => { if (m) simpan(); m = null; };
 }
 
 function buang(it) {
   items.splice(items.indexOf(it), 1);
   it.el.remove();
+  simpan();
 }
 
 function gambar(it) {
@@ -233,7 +239,72 @@ $('pdf').onclick = () => {
   doc.save('laporan-foto.pdf');
 };
 
-window.onbeforeunload = e => { if (items.length) e.preventDefault(); };
+let db, siap = false, jeda, belum = false;
+const status = t => $('status').textContent = t;
+
+function simpan() {
+  if (!siap) return;
+  belum = true;
+  clearTimeout(jeda);
+  jeda = setTimeout(tulisData, 400);
+}
+
+function tulisData() {
+  if (!siap || !belum) return;
+  clearTimeout(jeda);
+  const gagal = () => { belum = true; status('Gagal menyimpan. Memori penuh? Segera export PDF.'); };
+  try {
+    const tx = db.transaction('data', 'readwrite');
+    tx.objectStore('data').put({
+      judul: $('judul').value, pelapor: $('pelapor').value, tgl: $('tgl').value,
+      items: items.map(it => ({
+        file: it.file, marks: it.marks,
+        tempat: it.el.querySelector('input').value,
+        desk: it.el.querySelector('textarea').value
+      }))
+    }, 'laporan');
+    belum = false;
+    tx.oncomplete = () => status('Tersimpan otomatis ✓');
+    tx.onabort = gagal;
+  } catch (e) { gagal(); }
+}
+
+const tanpaSimpan = () => status('Simpan otomatis tidak tersedia di browser ini. Segera export PDF.');
+try {
+  const buka = indexedDB.open('laporan-foto', 1);
+  buka.onupgradeneeded = () => buka.result.createObjectStore('data');
+  buka.onerror = tanpaSimpan;
+  buka.onsuccess = () => {
+    db = buka.result;
+    const baca = db.transaction('data').objectStore('data').get('laporan');
+    baca.onerror = tanpaSimpan;
+    baca.onsuccess = () => {
+      const d = baca.result;
+      if (d) {
+        for (const k of ['judul', 'pelapor', 'tgl']) if (!$(k).dataset.diisi) $(k).value = d[k];
+        d.items.forEach(x => tambah(x.file, x));
+      }
+      siap = true;
+      if (items.length) simpan();
+    };
+  };
+} catch (e) { tanpaSimpan(); }
+
+document.addEventListener('input', e => {
+  e.target.dataset.diisi = 1;
+  simpan();
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden) tulisData(); });
+window.addEventListener('pagehide', tulisData);
+window.onbeforeunload = e => { if (items.length && (!siap || belum)) { tulisData(); e.preventDefault(); } };
+
+$('baru').onclick = () => {
+  if (!confirm('Hapus semua isi laporan dan mulai baru?')) return;
+  items.splice(0).forEach(it => it.el.remove());
+  $('judul').value = $('pelapor').value = '';
+  $('tgl').value = new Date().toLocaleDateString('en-CA');
+  simpan();
+};
 </script>
 </body>
 </html>
