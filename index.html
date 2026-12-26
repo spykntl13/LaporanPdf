@@ -15,6 +15,8 @@ input,textarea,button,.tambah{font:inherit;border:1px solid var(--line);border-r
 input,textarea{width:100%;margin-bottom:8px}
 button,.tambah{cursor:pointer}
 .tambah{display:block;text-align:center;border:2px dashed var(--line);margin:8px 0 16px}
+.sumber{display:flex;gap:8px}
+.sumber .tambah{flex:1}
 .item{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px;margin-bottom:8px}
 .item input,.item textarea{padding:4px 8px;margin:0 0 4px;font-size:16px;line-height:1.3}
 .item textarea{display:block;margin:0}
@@ -32,7 +34,10 @@ canvas{display:block;max-width:100%;max-height:22vh;margin:0 auto 4px}
   <input id="pelapor" placeholder="Nama pelapor">
   <input id="tgl" type="date" aria-label="Tanggal laporan">
   <div id="daftar"></div>
-  <label class="tambah">+ Tambah foto<input id="file" type="file" accept="image/*" multiple hidden></label>
+  <div class="sumber">
+    <label class="tambah">🖼️ Dari galeri<input id="file" type="file" accept="image/*" multiple hidden></label>
+    <label class="tambah">📷 Ambil foto<input id="kamera" type="file" accept="image/*" capture="environment" hidden></label>
+  </div>
   <p id="status" role="status"></p>
   <button id="baru">Laporan baru</button>
   <button id="pdf">Export ke PDF</button>
@@ -43,7 +48,7 @@ const $ = id => document.getElementById(id);
 const items = [];
 $('tgl').value = new Date().toLocaleDateString('en-CA');
 
-$('file').onchange = e => {
+$('file').onchange = $('kamera').onchange = e => {
   [...e.target.files].forEach(f => tambah(f));
   e.target.value = '';
   simpan();
@@ -167,7 +172,7 @@ $('pdf').onclick = () => {
   if (!window.jspdf) return alert('Pembuat PDF belum termuat. Cek internet lalu muat ulang.');
   if (items.some(it => !it.img.complete)) return alert('Foto masih dimuat, coba lagi.');
   const doc = new jspdf.jsPDF();
-  const lebar = [12, 92, 32, 44];
+  const lebar = [12, 44, 32, 92];
   let y = 15, lh = 4.5;
   const tulis = (baris, x, atas, w, h) => {
     const awal = atas + (h - baris.length * lh) / 2 + lh / 2;
