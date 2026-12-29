@@ -46,6 +46,42 @@ input,textarea,button,.tambah{border-radius:10px}
 .aksi button{flex:1}
 #pdf{position:static}
 #excel{background:#1d6f42;color:#fff;font-weight:700}
+/* Animasi */
+@keyframes muncul{from{opacity:0;transform:translateY(24px) scale(.96)}}
+@keyframes putar{to{transform:rotate(1turn)}}
+@keyframes geser{from{opacity:0;transform:translate(-50%,20px)}}
+h1,#judul,.baris-info,.sumber{animation:muncul .5s ease both}
+.baris-info{animation-delay:.1s}.sumber{animation-delay:.2s}
+.item{animation:muncul .4s ease both}
+.item.keluar{transition:opacity .25s,transform .25s;opacity:0;transform:translateX(60px);pointer-events:none}
+button,.tambah{transition:transform .12s,background-color .2s}
+button:active,.tambah:active{transform:scale(.93)}
+button.memuat::before{content:"";display:inline-block;width:1em;height:1em;margin-right:8px;vertical-align:-.15em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:putar .7s linear infinite}
+#toast{position:fixed;left:50%;bottom:82px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:20px;white-space:nowrap;pointer-events:none;animation:geser .3s ease}
+#toast:empty{display:none}
+@media(prefers-reduced-motion:reduce){*,*::before{animation-duration:.01ms!important;animation-delay:0s!important;transition:none!important}}
+/* Tiga tombol sejajar */
+.aksi{gap:6px}
+.aksi button,#baru{flex:1;min-width:0;margin:0;min-height:48px;padding:4px;font-size:.9rem;line-height:1.2;animation:none}
+/* Foto, menu marking, lokasi, dan keterangan muat dalam satu layar */
+main{padding-top:8px}
+h1{font-size:1.25rem;margin-bottom:8px;padding-bottom:2px;border-bottom-width:4px}
+#judul,#pelapor,#tgl{min-height:38px;height:38px;padding:4px 8px;margin-bottom:6px}
+.item{padding:6px;scroll-margin-top:8px}
+.item canvas{max-width:100%;max-height:max(150px,calc(100vh - 400px));max-height:max(150px,calc(100svh - 400px));margin:0 auto 6px;border-radius:6px}
+.alat button{height:40px}
+.item textarea{height:44px;resize:none}
+/* Mode edit: ketuk foto dulu baru bisa menandai */
+.item:not(.edit) .alat,.selesai{display:none}
+.item:not(.edit)::before{content:"Ketuk foto untuk menandai";display:block;text-align:center;font-size:.8rem;opacity:.7;margin-bottom:4px}
+.item.edit{position:fixed;inset:0;z-index:10;margin:0;border:0;border-radius:0;display:flex;flex-direction:column;justify-content:center;background:var(--bg);padding:8px;animation:none}
+.bingkai{display:contents}
+.item.edit .bingkai{display:flex;flex:1;min-height:0;overflow:hidden;touch-action:none}
+.item.edit canvas{max-height:100%;margin:auto;touch-action:none!important;transform-origin:0 0}
+.item.edit input,.item.edit textarea{display:none}
+.item.edit .alat{margin:8px 0}
+.item.edit .selesai{display:block;flex:none;width:100%;background:var(--acc);color:#14232b;font-weight:700}
+body.mengedit{overflow:hidden}
 </style>
 </head>
 <body>
@@ -62,12 +98,13 @@ input,textarea,button,.tambah{border-radius:10px}
     <label class="tambah">📷 Ambil foto<input id="kamera" type="file" accept="image/*" capture="environment" hidden></label>
   </div>
   <p id="status" role="status"></p>
-  <button id="baru">Laporan baru</button>
   <div class="aksi">
+    <button id="baru">Laporan baru</button>
     <button id="pdf">Export PDF</button>
     <button id="excel">Export Excel</button>
   </div>
 </main>
+<div id="toast" role="status"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <script>
@@ -408,6 +445,130 @@ $('baru').onclick = () => {
   $('tgl').value = new Date().toLocaleDateString('en-CA');
   simpan();
 };
+
+// ---- Animasi: hapus foto, loading export, notifikasi ----
+buang = it => {
+  items.splice(items.indexOf(it), 1);
+  it.el.classList.add('keluar');
+  setTimeout(() => it.el.remove(), 250);
+  simpan();
+};
+
+let jedaToast;
+function toast(teks) {
+  $('toast').textContent = teks;
+  clearTimeout(jedaToast);
+  jedaToast = setTimeout(() => $('toast').textContent = '', 2500);
+}
+
+for (const [id, nama] of [['pdf', 'PDF'], ['excel', 'Excel']]) {
+  const tombol = $(id), asli = tombol.onclick;
+  tombol.onclick = async () => {
+    const label = tombol.textContent, peringatan = window.alert;
+    let gagal = false;
+    window.alert = t => { gagal = true; peringatan(t); };
+    tombol.disabled = true;
+    tombol.classList.add('memuat');
+    tombol.textContent = 'Membuat ' + nama + '…';
+    await new Promise(r => setTimeout(r, 350)); // beri waktu animasi tampil
+    try {
+      await asli();
+      if (!gagal) toast('✓ ' + nama + ' berhasil dibuat');
+    } catch (e) {
+      peringatan('Gagal membuat ' + nama + ': ' + e.message);
+    } finally {
+      window.alert = peringatan;
+      tombol.disabled = false;
+      tombol.classList.remove('memuat');
+      tombol.textContent = label;
+    }
+  };
+}
+
+// ---- Mode edit foto ----
+let diedit = null;
+function tutupEdit() {
+  if (!diedit) return;
+  diedit.querySelector('[data-t=""]').click(); // kunci lagi
+  aturZoom(diedit.querySelector('canvas'), 1, 0, 0);
+  jari.clear();
+  diedit.classList.remove('edit');
+  document.body.classList.remove('mengedit');
+  diedit.scrollIntoView({ block: 'nearest' });
+  diedit = null;
+}
+// tombol Kembali di HP juga menutup mode edit
+const selesaiEdit = () => history.state === 'edit' ? history.back() : tutupEdit();
+addEventListener('popstate', tutupEdit);
+
+$('daftar').addEventListener('click', e => {
+  const el = e.target.closest('.item');
+  if (!el) return;
+  if (e.target.closest('.selesai')) return selesaiEdit();
+  if (e.target.tagName !== 'CANVAS' || diedit) return;
+  diedit = el;
+  if (!el.querySelector('.selesai')) {
+    const b = document.createElement('button');
+    b.className = 'selesai';
+    b.textContent = '✓ Selesai';
+    el.querySelector('.alat').after(b);
+  }
+  if (!el.querySelector('.bingkai')) {
+    const bingkai = document.createElement('div'), c = el.querySelector('canvas');
+    bingkai.className = 'bingkai';
+    c.before(bingkai);
+    bingkai.append(c);
+  }
+  el.classList.add('edit');
+  document.body.classList.add('mengedit');
+  history.pushState('edit', '');
+});
+
+// ---- Zoom dan geser dengan jari ----
+let zoom = 1, zx = 0, zy = 0, banyak = false, awal = 0;
+const jari = new Map();
+function aturZoom(c, s, x, y) {
+  zoom = s; zx = x; zy = y;
+  c.style.transform = s === 1 ? '' : `translate(${x}px,${y}px) scale(${s})`;
+}
+const itemEdit = () => items.find(it => it.el === diedit);
+
+// fase capture: berjalan lebih dulu daripada penanda di canvas
+$('daftar').addEventListener('pointerdown', e => {
+  if (!diedit || !e.target.closest('.bingkai')) return;
+  if (e.isPrimary) { jari.clear(); banyak = false; awal = itemEdit().marks.length; }
+  jari.set(e.pointerId, [e.clientX, e.clientY]);
+  if (jari.size > 1) {
+    e.stopPropagation();
+    banyak = true;
+    const it = itemEdit();
+    it.marks.length = awal; // batalkan tanda dari jari pertama
+    gambar(it);
+  }
+}, true);
+
+$('daftar').addEventListener('pointermove', e => {
+  const lama = jari.get(e.pointerId);
+  if (!diedit || !lama) return;
+  const baru = [e.clientX, e.clientY], lain = [...jari].find(j => j[0] !== e.pointerId)?.[1];
+  jari.set(e.pointerId, baru);
+  const it = itemEdit();
+  if (!banyak && it.tool) return; // satu jari dengan shape: menggambar
+  e.stopPropagation();
+  const tengah = p => lain ? [(p[0] + lain[0]) / 2, (p[1] + lain[1]) / 2] : p;
+  const jarak = p => Math.hypot(p[0] - lain[0], p[1] - lain[1]);
+  const a = tengah(lama), b = tengah(baru), r = it.c.getBoundingClientRect();
+  const s = lain && jarak(lama) ? Math.min(6, Math.max(1, zoom * jarak(baru) / jarak(lama))) : zoom;
+  const k = s / zoom;
+  if (s === 1) return aturZoom(it.c, 1, 0, 0);
+  aturZoom(it.c, s, zx + b[0] - r.left - (a[0] - r.left) * k, zy + b[1] - r.top - (a[1] - r.top) * k);
+}, true);
+
+for (const jenis of ['pointerup', 'pointercancel'])
+  $('daftar').addEventListener(jenis, e => jari.delete(e.pointerId), true);
+
+const buangLama = buang;
+buang = it => { if (it.el === diedit) selesaiEdit(); buangLama(it); };
 </script>
 </body>
 </html>
